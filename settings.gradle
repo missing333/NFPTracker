@@ -1,1 +1,19 @@
-include ':app', ':android-zoom-view'
+// settings.gradle
+
+pluginManagement {
+    repositories {
+        mavenCentral()
+        google()
+    }
+}
+
+include ':app'
+
+dependencyResolutionManagement{
+    repositories {
+        mavenCentral()
+        google()
+    }
+}
+
+
