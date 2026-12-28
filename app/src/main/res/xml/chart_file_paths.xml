@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="chart_share" path="chart_share/" />
+    <external-path name="chart_downloads" path="Download/Charti/" />
+</paths>

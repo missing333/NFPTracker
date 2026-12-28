@@ -4,7 +4,13 @@
 
 
     <string name="action_settings">Settings</string>
-    <string name="print">Download Chart</string>
+    <string name="print">Preview Chart</string>
+    <string name="chart_preview_title">Chart Preview</string>
+    <string name="chart_preview_failed">Could not open chart preview.</string>
+    <string name="share_chart">Share Chart</string>
+    <string name="print_chart">Print</string>
+    <string name="print_unavailable">Printing is not available on this device.</string>
+    <string name="generating_preview">Preparing preview…</string>
     <string name="view">View Saved Charts</string>
     <string name="pdf_show_local_progress_title">Title</string>
     <string name="pdf_show_local_progress_content">content</string>
