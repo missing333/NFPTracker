@@ -10,11 +10,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Rect;
-import android.graphics.pdf.PdfDocument;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -30,7 +25,6 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.collection.LruCache;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.widget.NestedScrollView;
@@ -58,8 +52,8 @@ public class ActivityMain extends AppCompatActivity {
     List<Cell> AllCells;
     int NumRows;
     int NumCols;
-    final static int defaultNumRows = 3;
-    final static int defaultNumCols = 35;
+    public static final int defaultNumRows = 3;
+    public static final int defaultNumCols = 35;
     RecyclerViewAdapter myAdapter;
     RecyclerView myRecycleView;
     NestedScrollView myScrollView;
@@ -224,11 +218,9 @@ public class ActivityMain extends AppCompatActivity {
             startActivity(intent);
             return true;
         } else if (id == R.id.action_print) {
-            Date c = Calendar.getInstance().getTime();
-            SimpleDateFormat df = new SimpleDateFormat("yyyy-MMM-dd", Locale.US);
-            String formattedDate = df.format(c);
-            if(!isWritePermissionNeeded())
-                printPDF(formattedDate, true);
+            if (!isWritePermissionNeeded()) {
+                openChartPreview();
+            }
             return true;
         } else if (id == R.id.action_view) {
             openDownloads(this);
@@ -468,161 +460,59 @@ public class ActivityMain extends AppCompatActivity {
         }
     }
 
+    private void openChartPreview() {
+        Toast.makeText(this, R.string.generating_preview, Toast.LENGTH_SHORT).show();
+        final int rows = sharedPreferences.getInt("numRows", defaultNumRows);
+        final int cols = sharedPreferences.getInt("numCols", defaultNumCols);
+        final String chartTitle = ChartExportFiles.defaultShareBaseName();
+
+        myRecycleView.post(() -> {
+            Bitmap chartBitmap = ChartRecyclerBitmapRenderer.capture(
+                    myRecycleView,
+                    rows,
+                    ChartRecyclerBitmapRenderer.DEFAULT_EXPORT_SCALE);
+            if (chartBitmap == null) {
+                Toast.makeText(ActivityMain.this, R.string.chart_preview_failed, Toast.LENGTH_LONG).show();
+                return;
+            }
+            try {
+                File pngFile = ChartExportFiles.writePng(ActivityMain.this, chartBitmap, chartTitle);
+                Intent previewIntent = new Intent(ActivityMain.this, ActivityChartPreview.class);
+                previewIntent.putExtra(ActivityChartPreview.EXTRA_PNG_PATH, pngFile.getAbsolutePath());
+                previewIntent.putExtra(ActivityChartPreview.EXTRA_NUM_ROWS, rows);
+                previewIntent.putExtra(ActivityChartPreview.EXTRA_NUM_COLS, cols);
+                previewIntent.putExtra(ActivityChartPreview.EXTRA_CHART_TITLE, chartTitle);
+                startActivity(previewIntent);
+            } catch (IOException e) {
+                Toast.makeText(ActivityMain.this, R.string.chart_preview_failed, Toast.LENGTH_LONG).show();
+            } finally {
+                chartBitmap.recycle();
+            }
+        });
+    }
+
     @SuppressWarnings("ResultOfMethodCallIgnored")
     public void printPDF(String pdfName, Boolean displayPDF) {
-
-        //Permission has already been granted
-        //start creating PDF here.
         File fol = new File(getChartiFile());
-        if(!fol.exists()) {
+        if (!fol.exists()) {
             fol.mkdirs();
         }
         try {
-            File file = new File(fol,  pdfName + ".pdf");
+            File file = new File(fol, pdfName + ".pdf");
             file.createNewFile();
-            FileOutputStream fOut = new FileOutputStream(file);
-
-            if (displayPDF){
-                Toast.makeText(ActivityMain.this, "Saving...", Toast.LENGTH_LONG).show();
+            NumRows = sharedPreferences.getInt("numRows", defaultNumRows);
+            Bitmap bm = ChartRecyclerBitmapRenderer.capture(myRecycleView, NumRows);
+            if (bm == null) {
+                return;
             }
-            Bitmap bm = getScreenshotFromRecyclerView(myRecycleView);
-
-            int reducer = 7;
-            int pageWidth = 842;
-            int pageHeight = 595;
-            PdfDocument document = null;
-
-            boolean oldWayToPrint = false;
-            if (oldWayToPrint) {
-                //Page1
-                int right = bm.getWidth()/reducer;
-                int bottom = bm.getHeight()/reducer;
-                document = new PdfDocument();
-                PdfDocument.PageInfo pageInfo1 = new PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create();
-                PdfDocument.Page page1 = document.startPage(pageInfo1);
-                page1.getCanvas().drawBitmap(bm, null, new Rect(10, 0, right, bottom), null);
-                document.finishPage(page1);
-
-                //Page2
-                int left = -bm.getWidth()/(reducer*2);
-                PdfDocument.PageInfo pageInfo2 = new PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 2).create();
-                PdfDocument.Page page2 = document.startPage(pageInfo2);
-                page2.getCanvas().drawBitmap(bm, null, new Rect(left, 0, -left, bottom), null);
-                document.finishPage(page2);
-            } else {
-                NumRows = sharedPreferences.getInt("numRows", defaultNumRows);  //add one for header row, one for footer row
-                NumCols = sharedPreferences.getInt("numCols", defaultNumCols);  //add one for Add/Subtract column
-                int edge = 1650;
-                int bottom = 100 * NumRows;
-                if (NumCols > 0) {
-                    //Page1
-                    document = new PdfDocument();
-                    PdfDocument.PageInfo pageInfo1 = new PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create();
-                    PdfDocument.Page page1 = document.startPage(pageInfo1);
-                    page1.getCanvas().drawBitmap(bm, null, new Rect(10, 0, edge, bottom), null);
-                    document.finishPage(page1);
-                }
-
-                edge = edge /2;
-                if (NumCols > 18) {
-                    //Page2
-                    PdfDocument.PageInfo pageInfo2 = new PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 2).create();
-                    PdfDocument.Page page2 = document.startPage(pageInfo2);
-                    page2.getCanvas().drawBitmap(bm, null, new Rect(-edge, 0, edge, bottom), null);
-                    document.finishPage(page2);
-                }
-            }
-
-
-
-
-
-            // write the document content
-            document.writeTo(fOut);
-            document.close();
-
-            if (Build.VERSION.SDK_INT >= 24) {
-                try {
-                    Method m = StrictMode.class.getMethod("disableDeathOnFileUriExposure");
-                    m.invoke(null);
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-            }
-
-
-            if (displayPDF) {
-                PDFTools.openPDF(this, Uri.fromFile(file));
+            try (FileOutputStream fOut = new FileOutputStream(file)) {
+                ChartExportFiles.writeSinglePagePdf(fOut, bm);
+            } finally {
+                bm.recycle();
             }
         } catch (IOException e) {
             e.printStackTrace();
         }
-
-
-        //recreate();
-    }
-
-    public Bitmap getScreenshotFromRecyclerView(RecyclerView view) {
-        RecyclerView.Adapter adapter = view.getAdapter();
-        Bitmap bigBitmap = null;
-        if (adapter != null) {
-            int size = adapter.getItemCount();
-            int width = 0;
-            Paint paint = new Paint();
-            int iHeight;
-            int iWidth = 0;
-            final int maxMemory = (int) (Runtime.getRuntime().maxMemory() / 1024);
-
-            // Use 1/8th of the available memory for this memory cache.
-            final int cacheSize = maxMemory / 8;
-            LruCache<String, Bitmap> bitmaCache = new LruCache<>(cacheSize);
-
-            //step through all items in the list
-            for (int i = 0; i < size; i++) {
-                RecyclerView.ViewHolder holder = adapter.createViewHolder(view, adapter.getItemViewType(i));
-                adapter.onBindViewHolder(holder, i);
-                holder.itemView.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-                        View.MeasureSpec.makeMeasureSpec(view.getHeight(), View.MeasureSpec.EXACTLY));
-                iWidth = holder.itemView.getMeasuredWidth();
-                holder.itemView.measure(View.MeasureSpec.makeMeasureSpec(view.getWidth(), View.MeasureSpec.EXACTLY),
-                                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-                iHeight = holder.itemView.getMeasuredHeight();
-                holder.itemView.layout(0, 0, iWidth, iHeight);
-                holder.itemView.setDrawingCacheEnabled(true);
-                holder.itemView.buildDrawingCache();
-                Bitmap drawingCache = holder.itemView.getDrawingCache();
-                if (drawingCache != null) {
-                    bitmaCache.put(String.valueOf(i), drawingCache);
-                }
-                width += iWidth;
-                //iHeight = tempHeight;
-            }
-
-            NumRows = sharedPreferences.getInt("numRows", defaultNumRows);  //add one for header row, one for footer row
-
-            bigBitmap = Bitmap.createBitmap(width/NumRows, view.getMeasuredHeight(), Bitmap.Config.ARGB_8888);
-            Canvas bigCanvas = new Canvas(bigBitmap);
-            bigCanvas.drawColor(Color.WHITE);
-
-
-            //this part draws the cache onto the BigBitmap
-            float tempWidth = 0f;
-            float tempHeight = 0f;
-            for (int i = 0; i < size; i++) {
-                Bitmap bitmap = bitmaCache.get(String.valueOf(i));
-                assert bitmap != null;
-                bigCanvas.drawBitmap(bitmap, tempWidth, tempHeight, paint);
-                tempHeight += bitmap.getHeight();
-                bitmap.recycle();
-                if (i % NumRows == NumRows-1){
-                    tempWidth += iWidth;
-                    tempHeight = 0;
-                }
-            }
-
-        }
-
-        return bigBitmap;
     }
 
     public void AddRow(View view) {
